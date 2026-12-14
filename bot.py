@@ -14,7 +14,6 @@ GUILD_ID = 1507304737077461002
 TICKET_CATEGORY_NAME = "TICKETY"
 DATA_FILE = Path("konkursy.json")
 
-# ---------- PERSISTENCE ----------
 def load_data():
     if DATA_FILE.exists():
         try:
@@ -36,16 +35,17 @@ class Client(discord.Client):
         self.tree = app_commands.CommandTree(self)
 
     async def setup_hook(self):
-        # persistent views
         self.add_view(TicketView())
         self.add_view(CloseView())
         for kid, k in data.get("konkursy", {}).items():
-            if datetime.fromisoformat(k["end"]) > datetime.utcnow():
-                self.add_view(KonkursView(kid))
+            try:
+                if datetime.fromisoformat(k["end"]) > datetime.utcnow():
+                    self.add_view(KonkursView(kid))
+            except:
+                pass
 
 client = Client()
 
-# ---------- TICKETY ----------
 class TicketSelect(Select):
     def __init__(self):
         options = [
@@ -58,6 +58,7 @@ class TicketSelect(Select):
 
     async def callback(self, interaction: discord.Interaction):
         try:
+            await interaction.response.defer(ephemeral=True)
             category = discord.utils.get(interaction.guild.categories, name=TICKET_CATEGORY_NAME)
             if not category:
                 category = await interaction.guild.create_category(TICKET_CATEGORY_NAME)
@@ -81,9 +82,12 @@ class TicketSelect(Select):
             embed.set_footer(text="Cheap Shop • Tickety")
 
             await channel.send(embed=embed, view=CloseView())
-            await interaction.response.send_message(f"Ticket utworzony: {channel.mention}", ephemeral=True)
+            await interaction.followup.send(f"Ticket utworzony: {channel.mention}", ephemeral=True)
         except Exception as e:
-            await interaction.response.send_message(f"Błąd: {e}", ephemeral=True)
+            try:
+                await interaction.followup.send(f"Błąd: {e}", ephemeral=True)
+            except:
+                pass
 
 class TicketView(View):
     def __init__(self):
@@ -133,13 +137,12 @@ async def cennik(interaction: discord.Interaction, zdjecie: discord.Attachment):
     view.add_item(Button(label="Zobacz ofertę", url=SITE, style=discord.ButtonStyle.link, emoji="🔴"))
     await interaction.response.send_message(embed=embed, view=view)
 
-# ---------- KONKURSY ----------
 class KonkursView(View):
     def __init__(self, konkurs_id: str):
         super().__init__(timeout=None)
         self.konkurs_id = konkurs_id
 
-    @discord.ui.button(label="Dołącz / Wyjdź", style=discord.ButtonStyle.primary, custom_id="konkurs_join")
+    @discord.ui.button(label="Dołącz / Wyjdź", style=discord.ButtonStyle.primary, custom_id="konkurs_join", emoji="🎉")
     async def join(self, interaction: discord.Interaction, button: Button):
         try:
             kid = self.konkurs_id
@@ -160,23 +163,24 @@ class KonkursView(View):
             else:
                 participants.append(uid)
                 save_data(data)
-                await interaction.response.send_message("Dołączyłeś do konkursu!", ephemeral=True)
+                await interaction.response.send_message("Dołączyłeś do konkursu! 🎉", ephemeral=True)
 
-            # odśwież embed jeśli możliwe
             try:
                 embed = interaction.message.embeds[0]
-                embed.description = embed.description.split("\n\n**Uczestnicy:**")[0] + f"\n\n**Uczestnicy:** {len(participants)}"
+                embed.set_field_at(2, name="👥 Uczestnicy", value=str(len(participants)), inline=True)
                 await interaction.message.edit(embed=embed)
             except:
                 pass
         except Exception as e:
-            await interaction.response.send_message(f"Błąd: {e}", ephemeral=True)
+            try:
+                await interaction.response.send_message(f"Błąd: {e}", ephemeral=True)
+            except:
+                pass
 
 @client.tree.command(name="konkurs", description="Stwórz nowy konkurs")
 @app_commands.describe(nagroda="Nagroda", czas="Czas trwania (np. 1h, 30m, 2d)", opis="Dodatkowy opis (opcjonalnie)")
 async def konkurs(interaction: discord.Interaction, nagroda: str, czas: str, opis: str = None):
     try:
-        # parsuj czas
         unit = czas[-1].lower()
         num = int(czas[:-1])
         if unit == "m":
@@ -204,10 +208,14 @@ async def konkurs(interaction: discord.Interaction, nagroda: str, czas: str, opi
 
         embed = discord.Embed(
             title="🎉 KONKURS",
-            description=f"**Nagroda:** {nagroda}\n**Kończy się:** <t:{int(end.timestamp())}:R>\n{opis or ''}\n\n**Uczestnicy:** 0",
+            description=opis or "Kliknij przycisk poniżej aby wziąć udział!",
             color=0x22c55e
         )
-        embed.set_footer(text="Kliknij przycisk aby dołączyć / wyjść")
+        embed.add_field(name="🎁 Nagroda", value=nagroda, inline=False)
+        embed.add_field(name="⏰ Kończy się", value=f"<t:{int(end.timestamp())}:R> (<t:{int(end.timestamp())}:f>)", inline=False)
+        embed.add_field(name="👥 Uczestnicy", value="0", inline=True)
+        embed.set_footer(text="Cheap Shop • Konkursy")
+        embed.set_thumbnail(url="https://i.imgur.com/placeholder.png")  # możesz zmienić na swoje logo
 
         view = KonkursView(kid)
         msg = await interaction.channel.send(embed=embed, view=view)
@@ -224,11 +232,14 @@ async def konkursy(interaction: discord.Interaction):
     now = datetime.utcnow()
     active = []
     for kid, k in list(data["konkursy"].items()):
-        end = datetime.fromisoformat(k["end"])
-        if end > now:
-            active.append(f"`{kid}` — **{k['nagroda']}** • kończy się <t:{int(end.timestamp())}:R> • {len(k.get('participants', []))} osób")
-        else:
-            del data["konkursy"][kid]
+        try:
+            end = datetime.fromisoformat(k["end"])
+            if end > now:
+                active.append(f"`{kid}` — **{k['nagroda']}** • kończy się <t:{int(end.timestamp())}:R> • {len(k.get('participants', []))} osób")
+            else:
+                del data["konkursy"][kid]
+        except:
+            pass
     save_data(data)
 
     if not active:
