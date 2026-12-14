@@ -1,0 +1,20 @@
+# fly.toml app configuration file generated for mousee-bot on 2026-12-14T15:15:50Z
+#
+# See https://docs.fly.io/reference/configuration for information about how to use this file.
+#
+
+app = 'mousee-bot'
+primary_region = 'fra'
+
+[http_service]
+  auto_start_machines = true
+  auto_stop_machines = 'stop'
+  force_https = false
+  internal_port = 8080
+  min_machines_running = 1
+  processes = ['app']
+
+[[vm]]
+  cpu_kind = 'shared'
+  cpus = 1
+  memory = '1gb'
